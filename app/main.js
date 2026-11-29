@@ -63,6 +63,8 @@ function startCore() {
   core.on('exit', code => {
     core = null;
     if (quitting) return;
+    // 75 — ядро само просит перезапуск (например, после установки драйвера PawnIO)
+    if (code === 75) { toRenderer({ t: 'coreDown', d: { code, planned: true } }); setTimeout(startCore, 300); return; }
     // Ядро упало: перезапускаем (оно само возвращает вентиляторы под управление BIOS при старте)
     toRenderer({ t: 'coreDown', d: { code } });
     if (restarts++ < 5) setTimeout(startCore, 1500);

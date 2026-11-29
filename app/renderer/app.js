@@ -63,6 +63,7 @@ class App extends Component {
       upd: { checking: false, installing: false, lastCheck: null, items: [] },
       devices: null, app: { autostart: false, tray: true, notify: true },
       toast: null, coreState: null,
+      comp: { busy: false, items: [] }, compOpen: false, compSel: { pawnio: true, openrgb: true },
     };
   }
 
@@ -91,7 +92,7 @@ class App extends Component {
           ready: true, demo: !!d.demo, admin: d.admin !== false, driver: d.driver !== false, version: d.version || '1.0.0',
           ui, fanCfg: st.fans || {}, fanStop: st.fanStop !== false, gpuZero: st.gpuZero !== false,
           rgb: { ...this.state.rgb, ...(st.rgb || {}) }, gpu: g, app: { ...this.state.app, ...(st.app || {}) },
-          gpuInfo: d.gpu || { supported: false, caps: {} }, coreState: null,
+          gpuInfo: d.gpu || { supported: false, caps: {} }, coreState: null, comp: d.components || this.state.comp,
         });
         break;
       }
@@ -106,6 +107,7 @@ class App extends Component {
         break;
       }
       case 'rgb': this.setState({ rgbState: d }); break;
+      case 'components': this.setState({ comp: d }, () => this.maybeAskComponents()); break;
       case 'updates': this.setState({ upd: d }); break;
       case 'devices': this.setState({ devices: d }); break;
       case 'app': this.setState({ app: d }); break;
@@ -115,6 +117,77 @@ class App extends Component {
       case 'coreDown': this.setState({ coreState: 'down' }); break;
       case 'fatal': this.setState({ coreState: 'missing', ready: true }); break;
     }
+  }
+
+  // ---------- компоненты (PawnIO, OpenRGB) ----------
+  compItem(id) { return this.state.comp.items.find(i => i.id === id) || { id, state: 'missing', pct: 0 }; }
+  compMissing() { return ['pawnio', 'openrgb'].filter(id => ['missing', 'failed'].includes(this.compItem(id).state)); }
+  compStatus(it) {
+    if (it.state === 'downloading') return this.tr('cs_downloading', Math.round(it.pct || 0));
+    if (it.state === 'installed' && it.version) return `${this.tr('cs_installed')} · ${it.version}`;
+    return this.tr('cs_' + it.state);
+  }
+  installComp(ids) { if (ids.length && !this.state.comp.busy) this.send({ c: 'compInstall', ids }); }
+  // Первое сообщение о компонентах приходит через ~3 с, когда уже известно, работает ли сторонний OpenRGB
+  maybeAskComponents() {
+    if (this.compChecked || !this.state.ready || !this.state.admin) return;
+    this.compChecked = true;
+    const missing = this.compMissing();
+    if (!missing.length) return;
+    if (this.state.ui.compAuto) this.installComp(missing);
+    else if (!this.state.ui.compAsked) this.setState({ compOpen: true, compSel: { pawnio: missing.includes('pawnio'), openrgb: missing.includes('openrgb') } });
+  }
+
+  ComponentRow(id, extra) {
+    const it = this.compItem(id), tr = this.tr.bind(this);
+    const busy = ['downloading', 'installing'].includes(it.state);
+    const ok = ['installed', 'external'].includes(it.state);
+    return html`<div style="display:flex;justify-content:space-between;align-items:center;gap:16px;padding:14px 0;border-bottom:1px solid var(--line)">
+      <div style="min-width:0;display:flex;gap:12px;align-items:flex-start">
+        ${extra || null}
+        <div><div style="font-size:14px">${tr('comp_' + id)}</div><div style="font-size:12px;color:var(--muted);margin-top:2px">${tr('comp_' + id + '_desc')}</div>
+        ${it.state === 'failed' && it.error ? html`<div class="mono" style="font-size:11px;color:#FF6B81;margin-top:4px">${it.error}</div>` : null}</div>
+      </div>
+      <div style="display:flex;align-items:center;gap:10px;flex-shrink:0">
+        <span class="mono" style=${`font-size:12px;color:${ok ? '#19C37D' : it.state === 'failed' ? '#FF6B81' : 'var(--muted)'}`}>${this.compStatus(it)}</span>
+        ${busy ? html`<div style="width:90px;height:4px;background:var(--soft);border-radius:2px;overflow:hidden"><div style=${`height:100%;width:${it.state === 'installing' ? 100 : it.pct || 0}%;background:var(--accent);transition:width .3s`}></div></div>` : null}
+      </div>
+    </div>`;
+  }
+
+  ComponentsModal() {
+    const s = this.state, tr = this.tr.bind(this);
+    if (!s.compOpen) return null;
+    const sel = s.compSel, ids = Object.keys(sel).filter(k => sel[k]);
+    const started = this.compStarted;
+    const allDone = started && !s.comp.busy;
+    const check = id => {
+      const it = this.compItem(id);
+      const can = ['missing', 'failed'].includes(it.state) && !started;
+      return html`<input type="checkbox" aria-label=${tr('comp_' + id)} checked=${!!sel[id] && (started || ['missing', 'failed'].includes(it.state))} disabled=${!can}
+        onChange=${e => this.setState({ compSel: { ...sel, [id]: e.target.checked } })} style="margin-top:3px;accent-color:var(--accent);width:16px;height:16px" />`;
+    };
+    const close = never => { this.compStarted = false; this.setState({ compOpen: false }); if (never) this.setUi({ compAsked: true }); };
+    return html`<div role="dialog" aria-modal="true" aria-labelledby="comp-title" style="position:absolute;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;z-index:10">
+      <div class="card" style="width:560px;max-width:calc(100% - 48px);padding:24px 24px 20px;background:var(--panel)">
+        <div id="comp-title" style="font-size:18px;font-weight:600">${tr('comp_title')}</div>
+        <div style="font-size:13px;color:var(--muted);margin-top:8px;line-height:1.5">${tr('comp_desc')}</div>
+        <div style="margin-top:12px">
+          ${this.ComponentRow('pawnio', check('pawnio'))}
+          ${this.ComponentRow('openrgb', check('openrgb'))}
+          ${sel.openrgb ? this.ComponentRow('vcredist', html`<div style="width:16px"></div>`) : null}
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:18px">
+          ${!started ? html`<a style="font-size:13px" onClick=${() => close(true)}>${tr('comp_never')}</a>` : html`<span></span>`}
+          <div style="display:flex;gap:8px">
+            ${allDone ? html`<button type="button" class="btn primary" onClick=${() => close(true)}>${tr('comp_done')}</button>`
+            : html`<button type="button" class="btn" disabled=${s.comp.busy} onClick=${() => close(false)}>${tr('comp_later')}</button>
+              <button type="button" class="btn primary" disabled=${!ids.length || s.comp.busy || started}
+                onClick=${() => { this.compStarted = true; this.installComp(ids); this.setUi({ compAsked: true }); this.forceUpdate(); }}>${s.comp.busy ? tr('cs_installing') : tr('comp_install')}</button>`}
+          </div>
+        </div>
+      </div>
+    </div>`;
   }
 
   // ---------- утилиты ----------
@@ -233,7 +306,9 @@ class App extends Component {
     if (s.emergency) out.push(html`<div class="banner err"><span>${this.tr('b_emergency')}</span></div>`);
     if (s.ready && !s.admin) out.push(html`<div class="banner warn"><span>${this.tr('b_admin')}</span></div>`);
     else if (s.ready && !s.driver && (s.screen === 'overview' || s.screen === 'fans'))
-      out.push(html`<div class="banner warn"><span>${this.tr('b_driver')}</span><a onClick=${() => window.cc.open('https://pawnio.eu/')}>${this.tr('b_driverLink')}</a></div>`);
+      out.push(html`<div class="banner warn"><span>${this.tr('b_driver')}</span>${['downloading', 'installing', 'reboot', 'installed'].includes(this.compItem('pawnio').state)
+        ? html`<span class="mono" style="font-size:12px;white-space:nowrap">${this.compStatus(this.compItem('pawnio'))}</span>`
+        : html`<button type="button" class="btn primary" disabled=${s.comp.busy} onClick=${() => this.installComp(['pawnio'])}>${this.tr('b_driverInstall')}</button>`}</div>`);
     return out;
   }
 
@@ -396,7 +471,9 @@ class App extends Component {
           <div style="font-size:15px;font-weight:600">${tr('rgbOff')}</div>
           <div style="font-size:13px;color:var(--muted);margin-top:6px;line-height:1.5">${tr('rgbOffDesc')}</div>
           <div style="display:flex;gap:8px;margin-top:16px">
-            <button type="button" class="btn primary" onClick=${() => window.cc.open('https://openrgb.org/releases.html')}>${tr('rgbOpen')}</button>
+            ${['installed', 'downloading', 'installing'].includes(this.compItem('openrgb').state)
+              ? html`<span class="mono" style="font-size:12px;color:var(--muted);align-self:center">${this.compItem('openrgb').state === 'installed' ? tr('rgbStarting') : this.compStatus(this.compItem('openrgb'))}</span>`
+              : html`<button type="button" class="btn primary" disabled=${s.comp.busy} onClick=${() => this.installComp(['openrgb'])}>${tr('rgbAuto')}</button>`}
             <button type="button" class="btn" onClick=${() => this.send({ c: 'rgbReconnect' })}>${tr('rgbRetry')}</button>
           </div></div>`
         : !zones.length ? html`<div class="card empty">${tr('rgbNoDevices')}</div>`
@@ -631,6 +708,18 @@ class App extends Component {
           <div><div style="font-size:14px">${tr(k)}</div><div style="font-size:12px;color:var(--muted);margin-top:2px">${tr(d)}</div></div>
           <${Toggle} on=${s.app[k]} label=${tr(k)} onClick=${setApp(k)} /></div>`)}
       </div>
+      <div class="card" style="padding:4px 20px">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:20px;padding:14px 0;border-bottom:1px solid var(--line)">
+          <div><div style="font-size:14px">${tr('comp_auto')}</div><div style="font-size:12px;color:var(--muted);margin-top:2px">${tr('comp_autoDesc')}</div></div>
+          <${Toggle} on=${!!s.ui.compAuto} label=${tr('comp_auto')} onClick=${() => { const v = !s.ui.compAuto; this.setUi({ compAuto: v }); if (v) this.installComp(this.compMissing()); }} />
+        </div>
+        ${this.ComponentRow('pawnio')}
+        ${this.ComponentRow('openrgb')}
+        <div style="display:flex;justify-content:flex-end;padding:14px 0">
+          <button type="button" class="btn primary" disabled=${s.comp.busy || !this.compMissing().length} onClick=${() => this.installComp(this.compMissing())}>
+            ${s.comp.busy ? tr('cs_installing') : tr('comp_install')}</button>
+        </div>
+      </div>
       <div class="mono" style="font-size:12px;color:var(--muted);padding:4px 4px">${tr('build', s.version)}</div>
     </div>`;
   }
@@ -687,6 +776,7 @@ class App extends Component {
           ${this[screens[s.screen]]()}
         </main>
       </div>
+      ${this.ComponentsModal()}
       ${s.toast ? html`<div role="status" style="position:absolute;bottom:24px;left:50%;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:10px 18px;border-radius:8px;font-size:13px;box-shadow:0 8px 24px rgba(0,0,0,.2);max-width:80%">${s.toast}</div>` : null}
     </div>`;
   }

@@ -31,6 +31,8 @@ sealed class Core
     readonly GpuTuner _gpu = new();
     RgbController? _rgb;
     UpdateService? _upd;
+    Components? _comp;
+    public int ExitCode { get; private set; }
 
     static readonly JsonSerializerOptions Compact = new(Settings.JsonOptions) { WriteIndented = false };
     static readonly string BootGuard = Path.Combine(Settings.Dir, "gpu-boot.pending");
@@ -71,6 +73,9 @@ sealed class Core
 
         _gpu.Init();
         _upd = new UpdateService(_settings, Emit);
+        _comp = new Components(_settings, Emit, () => { ExitCode = 75; _stop = true; _cmds.Add(new JsonObject { ["c"] = "noop" }); });
+        _comp.Refresh(false);
+        _comp.EnsureOpenRgbRunning();
         _rgb = new RgbController(_settings);
         _rgb.Start();
 
@@ -90,6 +95,7 @@ sealed class Core
                 app = _settings.App,
             },
             gpu = new { supported = _gpu.Supported, name = _gpu.Name, driver = _gpu.Driver, caps = _gpu.Caps },
+            components = _comp.State(),
         });
 
         RestoreGpuOnBoot();
@@ -131,6 +137,10 @@ sealed class Core
             {
                 lastRgb = DateTime.UtcNow;
                 Emit("rgb", _rgb!.State());
+                var connected = _rgb.Status == "connected";
+                if (!connected) _comp!.EnsureOpenRgbRunning();
+                _comp!.Refresh(connected);
+                Emit("components", _comp.State());
             }
             if (_settings.App.Notify && DateTime.UtcNow >= nextAutoCheck)
             {
@@ -147,7 +157,7 @@ sealed class Core
         }
 
         Cleanup();
-        return 0;
+        return ExitCode;
     }
 
     void ReadInput()
@@ -269,6 +279,10 @@ sealed class Core
                 break;
             }
 
+            case "compInstall":
+                _comp?.Install(Get<string[]>(cmd, "ids") ?? Array.Empty<string>());
+                break;
+
             case "devices":
                 SendDevices();
                 break;
@@ -318,6 +332,7 @@ sealed class Core
         Log.Write("cleanup");
         try { _fans?.ReleaseAll(); } catch { /* ignore */ }
         try { _rgb?.Dispose(); } catch { /* ignore */ }
+        try { _comp?.StopOpenRgb(); } catch { /* ignore */ }
         try { _gpu.Shutdown(); } catch { /* ignore */ }
         try { _hw?.Dispose(); } catch { /* ignore */ }
     }

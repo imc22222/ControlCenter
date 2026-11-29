@@ -21,6 +21,7 @@ public sealed class Settings
     public RgbSetting Rgb { get; set; } = new();
     public GpuSetting Gpu { get; set; } = new();
     public AppSetting App { get; set; } = new();
+    public ComponentsSetting Components { get; set; } = new();
     public string? LastUpdateCheck { get; set; }
 
     public static Settings Load()
@@ -86,6 +87,14 @@ public sealed class GpuSetting
     public bool Boot { get; set; } = false;
     /// <summary>Есть ли сохранённые (применённые) настройки, которые надо восстанавливать при запуске.</summary>
     public bool Applied { get; set; } = false;
+}
+
+public sealed class ComponentsSetting
+{
+    public string? OpenRgbPath { get; set; }
+    public string? OpenRgbVersion { get; set; }
+    /// <summary>OpenRGB установлен программой — она сама запускает и останавливает его.</summary>
+    public bool OpenRgbManaged { get; set; }
 }
 
 public sealed class AppSetting

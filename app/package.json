@@ -1,7 +1,7 @@
 {
   "name": "control-center",
   "productName": "Control Center",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Мониторинг, вентиляторы, подсветка и настройка видеокарты",
   "main": "main.js",
   "private": true,

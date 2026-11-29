@@ -26,6 +26,8 @@
     { id: 'drv:audio', name: 'Realtek High Definition Audio', cat: 'media', cur: '6.0.9549.1', state: 'ok', vendor: 'Realtek' },
   ];
   let upd = { checking: false, installing: false, lastCheck: null, items: updItems };
+  let comp = { busy: false, items: [{ id: 'pawnio', state: 'missing', pct: 0 }, { id: 'vcredist', state: 'missing', pct: 0 }, { id: 'openrgb', state: 'missing', pct: 0 }] };
+  const setComp = (id, patch) => { comp = { ...comp, items: comp.items.map(i => i.id === id ? { ...i, ...patch } : i) }; emit('components', comp); };
 
   function tick() {
     p.cpu = clamp(p.cpu + rnd(-9, 9) + (34 - p.cpu) * .15, 2, 99);
@@ -67,6 +69,24 @@
       if (cmd.c === 'gpuApply') setTimeout(() => emit('toast', { key: cmd.gpu.uvOn ? 'gpuUvApplied' : 'gpuApplied' }), 300);
       if (cmd.c === 'gpuReset') setTimeout(() => emit('toast', { key: 'gpuReset' }), 300);
       if (cmd.c === 'app') emit('app', cmd.app);
+      if (cmd.c === 'compInstall') {
+        const queue = [];
+        if (cmd.ids.includes('pawnio')) queue.push(['pawnio', '2.2.0']);
+        if (cmd.ids.includes('openrgb')) queue.push(['vcredist', null], ['openrgb', '1.1']);
+        comp = { ...comp, busy: true }; emit('components', comp);
+        const next = () => {
+          const job = queue.shift();
+          if (!job) { comp = { ...comp, busy: false }; emit('components', comp); return; }
+          const [id, ver] = job; let pct = 0;
+          const t = setInterval(() => {
+            pct += 12;
+            if (pct < 100) setComp(id, { state: 'downloading', pct });
+            else { clearInterval(t); setComp(id, { state: 'installing', pct: 100 });
+              setTimeout(() => { setComp(id, { state: 'installed', version: ver }); if (id !== 'vcredist') emit('toast', { key: 'compInstalled', name: id === 'pawnio' ? 'PawnIO' : 'OpenRGB' }); next(); }, 700); }
+          }, 150);
+        };
+        next();
+      }
       if (cmd.c === 'updCheck') {
         upd = { ...upd, checking: true }; emit('updates', upd);
         setTimeout(() => {
@@ -104,6 +124,7 @@
       { key: 'ARGB|3', name: 'Корпусные вентиляторы', vendor: 'ARGB_1', type: 'LedStrip', leds: 36, zones: 1 },
     ] });
     emit('updates', upd);
+    setTimeout(() => emit('components', comp), 400);
     emit('devices', [
       { cat: 'cpu', name: 'AMD Ryzen 7 7800X3D 8-Core Processor', rows: [['coresThreads', '8 / 16'], ['baseClock', '4.2 GHz'], ['l3', '96 MB'], ['socket', 'AM5']] },
       { cat: 'board', name: 'B650 AORUS ELITE AX', rows: [['vendor', 'Gigabyte Technology Co., Ltd.'], ['bios', 'F12'], ['biosDate', '14.03.2025'], ['superio', 'ITE IT8689E']] },
