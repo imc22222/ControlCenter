@@ -1,0 +1,5 @@
+node_modules/
+dist/
+core/bin/
+core/obj/
+core/publish/

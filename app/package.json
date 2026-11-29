@@ -1,0 +1,51 @@
+{
+  "name": "control-center",
+  "productName": "Control Center",
+  "version": "1.0.0",
+  "description": "Мониторинг, вентиляторы, подсветка и настройка видеокарты",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "core": "dotnet publish ../core -c Release -o ../core/publish",
+    "dist": "npm run core && electron-builder --win nsis"
+  },
+  "dependencies": {
+    "@fontsource/jetbrains-mono": "5.2.8",
+    "@fontsource/onest": "5.2.11",
+    "htm": "3.1.1"
+  },
+  "devDependencies": {
+    "electron": "44.11.6",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "local.controlcenter.app",
+    "productName": "Control Center",
+    "directories": { "output": "dist", "buildResources": "build" },
+    "files": [
+      "main.js",
+      "preload.js",
+      "renderer/**/*",
+      "build/icon.png",
+      "node_modules/htm/preact/standalone.umd.js",
+      "node_modules/@fontsource/onest/**/*",
+      "node_modules/@fontsource/jetbrains-mono/**/*"
+    ],
+    "extraResources": [
+      { "from": "../core/publish", "to": "core", "filter": ["**/*"] }
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.png",
+      "requestedExecutionLevel": "requireAdministrator"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "perMachine": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "Control Center"
+    }
+  }
+}
