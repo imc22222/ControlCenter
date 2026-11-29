@@ -22,7 +22,10 @@
   "build": {
     "appId": "local.controlcenter.app",
     "productName": "Control Center",
-    "directories": { "output": "dist", "buildResources": "build" },
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
     "files": [
       "main.js",
       "preload.js",
@@ -33,10 +36,19 @@
       "node_modules/@fontsource/jetbrains-mono/**/*"
     ],
     "extraResources": [
-      { "from": "../core/publish", "to": "core", "filter": ["**/*"] }
+      {
+        "from": "../core/publish",
+        "to": "core",
+        "filter": [
+          "**/*"
+        ]
+      }
     ],
     "win": {
-      "target": "nsis",
+      "target": [
+        "nsis",
+        "portable"
+      ],
       "icon": "build/icon.png",
       "requestedExecutionLevel": "requireAdministrator"
     },
@@ -45,7 +57,12 @@
       "allowToChangeInstallationDirectory": true,
       "perMachine": true,
       "createDesktopShortcut": true,
-      "shortcutName": "Control Center"
-    }
+      "shortcutName": "Control Center",
+      "artifactName": "ControlCenter-Setup-${version}.exe"
+    },
+    "portable": {
+      "artifactName": "ControlCenter-${version}-portable.exe"
+    },
+    "publish": null
   }
 }

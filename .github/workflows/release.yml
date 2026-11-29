@@ -1,0 +1,57 @@
+name: Release
+
+# Сборка на настоящей Windows: ядро (C#) + интерфейс (Electron) → установщик и portable .exe.
+# Запуск: отправить тег вида v1.0.0 — релиз создаётся автоматически.
+# Ручной запуск (Run workflow) только собирает файлы и прикладывает их к запуску как артефакт.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Сборка ядра
+        run: dotnet publish core -c Release -o core/publish
+
+      - name: Зависимости интерфейса
+        working-directory: app
+        run: npm ci
+
+      - name: Сборка установщика и portable
+        working-directory: app
+        run: npx electron-builder --win --x64 --publish never
+
+      - name: Артефакты запуска
+        uses: actions/upload-artifact@v4
+        with:
+          name: ControlCenter-windows
+          path: app/dist/*.exe
+
+      - name: Публикация релиза
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" app/dist/*.exe \
+            --title "Control Center ${GITHUB_REF_NAME#v}" \
+            --notes-file RELEASE_NOTES.md
